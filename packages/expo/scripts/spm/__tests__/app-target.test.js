@@ -4,7 +4,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { readPodfileProperties, resolveAppTarget } = require('../app-target');
+const {
+  applyEnvironmentOverrides,
+  readPodfileProperties,
+  resolveAppTarget,
+} = require('../app-target');
 const { spmUpdateCommand } = require('../commands');
 
 // The real project of apps/minimal-swiftpm: the entitlements derivation reads an
@@ -471,5 +475,82 @@ describe('the Podfile properties', () => {
     const depth = 50_000;
     const file = propertiesFile('too-deep', '['.repeat(depth) + ']'.repeat(depth));
     expect(thrownBy(file).message).toContain('it holds an array, not an object');
+  });
+});
+
+describe('applyEnvironmentOverrides', () => {
+  it.each([
+    ['"1" turns precompiled modules on', 'EXPO_USE_PRECOMPILED_MODULES', 'true', '1', 'true'],
+    ['"0" turns precompiled modules off', 'EXPO_USE_PRECOMPILED_MODULES', 'true', '0', 'false'],
+    [
+      '"true" is not "1" for precompiled modules',
+      'EXPO_USE_PRECOMPILED_MODULES',
+      'true',
+      'true',
+      'false',
+    ],
+    ['"1" disables libdav1d', 'expo-image.disable-libdav1d', 'false', '1', 'true'],
+    ['"true" disables libdav1d', 'expo-image.disable-libdav1d', 'false', 'true', 'true'],
+    ['"0" enables libdav1d', 'expo-image.disable-libdav1d', 'true', '0', 'false'],
+  ])('lets the environment win: %s', (_, key, property, envValue, expected) => {
+    const envName = key === 'expo-image.disable-libdav1d' ? 'EXPO_IMAGE_DISABLE_LIBDAV1D' : key;
+    expect(applyEnvironmentOverrides({ [key]: property }, { [envName]: envValue })).toEqual({
+      [key]: expected,
+    });
+  });
+
+  it('keeps an EXPO_USE_PRECOMPILED_MODULES key of "false" over a variable of "1"', () => {
+    expect(
+      applyEnvironmentOverrides(
+        { EXPO_USE_PRECOMPILED_MODULES: 'false' },
+        { EXPO_USE_PRECOMPILED_MODULES: '1' }
+      )
+    ).toEqual({ EXPO_USE_PRECOMPILED_MODULES: 'false' });
+  });
+
+  it('turns precompiled modules on from a variable of "1" when there is no key', () => {
+    expect(applyEnvironmentOverrides({}, { EXPO_USE_PRECOMPILED_MODULES: '1' })).toEqual({
+      EXPO_USE_PRECOMPILED_MODULES: 'true',
+    });
+  });
+
+  it('adds the key when only the environment sets it', () => {
+    expect(
+      applyEnvironmentOverrides(
+        {},
+        { EXPO_USE_PRECOMPILED_MODULES: '0', EXPO_IMAGE_DISABLE_LIBDAV1D: '1' }
+      )
+    ).toEqual({ EXPO_USE_PRECOMPILED_MODULES: 'false', 'expo-image.disable-libdav1d': 'true' });
+  });
+
+  it('keeps the properties when the environment variables are unset', () => {
+    const properties = { EXPO_USE_PRECOMPILED_MODULES: 'false', 'expo.jsEngine': 'hermes' };
+    expect(applyEnvironmentOverrides(properties, {})).toEqual(properties);
+    expect(applyEnvironmentOverrides({}, {})).toEqual({});
+  });
+
+  it.each([
+    ['true', { EXPO_USE_PRECOMPILED_MODULES: 'true' }],
+    ['false', { EXPO_USE_PRECOMPILED_MODULES: 'false' }],
+    ['missing', {}],
+  ])('turns precompiled modules off from an empty variable when the key is %s', (_, properties) => {
+    expect(applyEnvironmentOverrides(properties, { EXPO_USE_PRECOMPILED_MODULES: '' })).toEqual({
+      EXPO_USE_PRECOMPILED_MODULES: 'false',
+    });
+  });
+
+  it('keeps the expo-image.disable-libdav1d key when its variable is empty', () => {
+    const env = { EXPO_IMAGE_DISABLE_LIBDAV1D: '' };
+    expect(applyEnvironmentOverrides({ 'expo-image.disable-libdav1d': 'true' }, env)).toEqual({
+      'expo-image.disable-libdav1d': 'true',
+    });
+    expect(applyEnvironmentOverrides({}, env)).toEqual({});
+  });
+
+  it('does not change the properties it is given', () => {
+    const properties = { EXPO_USE_PRECOMPILED_MODULES: 'true' };
+    const result = applyEnvironmentOverrides(properties, { EXPO_USE_PRECOMPILED_MODULES: '0' });
+    expect(properties).toEqual({ EXPO_USE_PRECOMPILED_MODULES: 'true' });
+    expect(result).not.toBe(properties);
   });
 });

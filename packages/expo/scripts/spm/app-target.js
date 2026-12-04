@@ -225,6 +225,32 @@ function readPodfileProperties(propertiesPath) {
   }
 }
 
+const ENVIRONMENT_OVERRIDES = [
+  {
+    property: 'EXPO_USE_PRECOMPILED_MODULES',
+    envName: 'EXPO_USE_PRECOMPILED_MODULES',
+    // CocoaPods turns precompiled modules off for any value but "1", including an empty one.
+    isSet: (value) => value != null,
+    // EAS Build exports the variable, so a "false" key from the app's own config must still hold.
+    toProperty: (value, current) => (current === 'false' ? current : String(value === '1')),
+  },
+  {
+    property: 'expo-image.disable-libdav1d',
+    envName: 'EXPO_IMAGE_DISABLE_LIBDAV1D',
+    isSet: Boolean,
+    toProperty: (value) => String(value === '1' || value === 'true'),
+  },
+];
+
+function applyEnvironmentOverrides(properties, env) {
+  const effective = { ...properties };
+  for (const { property, envName, isSet, toProperty } of ENVIRONMENT_OVERRIDES) {
+    const value = env[envName];
+    if (isSet(value)) effective[property] = toProperty(value, properties[property]);
+  }
+  return effective;
+}
+
 function unusablePropertiesError(propertiesPath, reason, options) {
   return pluginError(
     {
@@ -242,4 +268,9 @@ function xcodeProjectsContaining(appRoot, text) {
   );
 }
 
-module.exports = { readPodfileProperties, resolveAppTarget, xcodeProjectsContaining };
+module.exports = {
+  applyEnvironmentOverrides,
+  readPodfileProperties,
+  resolveAppTarget,
+  xcodeProjectsContaining,
+};

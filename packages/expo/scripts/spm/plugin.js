@@ -44,6 +44,7 @@ const { createRequire } = require('module');
 const path = require('path');
 
 const {
+  applyEnvironmentOverrides,
   readPodfileProperties,
   resolveAppTarget,
   xcodeProjectsContaining,
@@ -2044,7 +2045,8 @@ module.exports = function expoSpmPlugin(context) {
   // Read once so gating and registry agree. Read before `resolve`, which also reads the file
   // strictly, so a broken file reports this plugin's error rather than the autolinking one.
   const appTarget = resolveAppTarget(context.appRoot);
-  const podfileProperties = readPodfileProperties(appTarget.podfilePropertiesPath);
+  const fileProperties = readPodfileProperties(appTarget.podfilePropertiesPath);
+  const podfileProperties = applyEnvironmentOverrides(fileProperties, process.env);
   const {
     modules,
     extraDependencies,
@@ -2055,7 +2057,9 @@ module.exports = function expoSpmPlugin(context) {
     buildFromSource,
     addedBuildFromSource(buildFromSource, context.appRoot)
   );
-  const precompiledModulesOff = precompiledModulesOffBy(podfileProperties);
+  // The file value, not the effective one: a "false" key must be named as the cause even when
+  // the environment variable is also off.
+  const precompiledModulesOff = precompiledModulesOffBy(fileProperties);
   const matchBuildFromSource =
     precompiledModulesOff != null
       ? (identity) =>
